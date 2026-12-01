@@ -62,10 +62,11 @@ def backoff(attempt: int, retry_after: int | None, cap: int) -> float:
 def transport_error(exc: Exception, service: str, method: str, url: str) -> LMConnectionError:
     """Translate an httpx transport failure into LMConnectionError.
 
-    httpx often raises these with an empty message, so the result always names
-    the failure kind, the method and the URL.
+    HTTP-library exception text can contain request header values. Only the
+    failure kind, method and URL are safe to expose here.
     """
-    if isinstance(exc, httpx.TimeoutException):
+    timed_out = isinstance(exc, httpx.TimeoutException)
+    if timed_out:
         what = "timed out"
     elif isinstance(exc, httpx.ConnectError):
         what = "could not connect"
@@ -73,9 +74,9 @@ def transport_error(exc: Exception, service: str, method: str, url: str) -> LMCo
         what = "lost its connection"
     else:
         what = "failed"
-    detail = str(exc) or "no detail from the HTTP library"
     return LMConnectionError(
-        f"{service} request {method} {url} {what} ({type(exc).__name__}: {detail})"
+        f"{service} request {method} {url} {what} ({type(exc).__name__})",
+        timed_out=timed_out,
     )
 
 
@@ -107,7 +108,7 @@ async def run(
         try:
             response = await send()
         except TRANSPORT_ERRORS as e:
-            raise transport_error(e, service, method, url) from e
+            raise transport_error(e, service, method, url) from None
         if not should_retry(method, response.status_code) or attempt >= max_retries:
             return response
         await asyncio.sleep(backoff(attempt, retry_after_seconds(response), retry_after_cap))

@@ -283,6 +283,32 @@ class TestHealthConnectivityGate:
         assert admins_route.call_count == 1
         assert resp.json()["checks"]["connectivity"]["status"] == "pass"
 
+    async def test_health_hides_transport_error_details(
+        self, connectivity_env, monkeypatch
+    ):
+        import httpx
+
+        from lm_mcp.server import get_client
+
+        sentinel = "logicmonitor-health-token-sentinel"
+
+        async def fail(*args, **kwargs):
+            raise httpx.LocalProtocolError(
+                f"Illegal header value b'Bearer {sentinel}\\nsecret-tail'"
+            )
+
+        monkeypatch.setattr(get_client(), "get", fail)
+
+        async with _asgi_client() as client:
+            resp = await client.get("/health")
+
+        connectivity = resp.json()["checks"]["connectivity"]
+        assert connectivity == {
+            "status": "warn",
+            "message": "API connectivity check failed",
+        }
+        assert sentinel not in resp.text
+
     async def test_live_server_gates_health_connectivity(
         self, connectivity_env, admins_route, monkeypatch
     ):

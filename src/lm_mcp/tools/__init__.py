@@ -13,7 +13,7 @@ from typing import Any, ClassVar, TypeVar, overload
 import httpx
 from mcp.types import TextContent
 
-from lm_mcp.exceptions import LMError
+from lm_mcp.exceptions import LMConnectionError, LMError
 
 logger = logging.getLogger(__name__)
 
@@ -484,6 +484,8 @@ def error_content(
 
 def lm_error_code(error: LMError) -> str:
     """Map a client exception onto the documented code set."""
+    if isinstance(error, LMConnectionError) and error.timed_out:
+        return "TIMEOUT"
     if isinstance(error.__cause__, httpx.TimeoutException):
         return "TIMEOUT"
     if error.code in ERROR_CODES:

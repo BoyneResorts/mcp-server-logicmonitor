@@ -3,6 +3,7 @@
 
 import json
 import logging
+import traceback
 from urllib.parse import parse_qs
 
 import httpx
@@ -208,6 +209,33 @@ class TestTokenExchange:
         assert "/metadata" in caplog.text
         for secret in (CLIENT_SECRET, JWT_1):
             assert secret not in caplog.text
+
+    @respx.mock
+    async def test_header_validation_error_never_exposes_the_access_token(self, client, caplog):
+        from lm_mcp.exceptions import LMConnectionError
+        from lm_mcp.tools import handle_error
+
+        respx.post(f"{HOST}/auth/token").mock(return_value=token_response(JWT_1))
+        respx.get(f"{HOST}/metadata").mock(
+            side_effect=httpx.LocalProtocolError(
+                f"Illegal header value b'Bearer {JWT_1}\\nsecret-tail'"
+            )
+        )
+
+        with caplog.at_level(logging.WARNING, logger="lm_mcp.tools"):
+            with pytest.raises(LMConnectionError) as exc_info:
+                await client.get("/metadata")
+            result = handle_error(exc_info.value)
+
+        rendered_traceback = "".join(
+            traceback.format_exception(
+                type(exc_info.value), exc_info.value, exc_info.value.__traceback__
+            )
+        )
+        assert JWT_1 not in exc_info.value.message
+        assert JWT_1 not in result[0].text
+        assert JWT_1 not in caplog.text
+        assert JWT_1 not in rendered_traceback
 
 
 class TestScopeTable:
