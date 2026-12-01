@@ -107,8 +107,7 @@ async def test_activate_rejects_unsafe_vault_token_without_leaking(
     )
     tool_result = envelope(await portal_tools.use_portal("acme"))
     message = str(exc_info.value)
-    assert "acme.example.com" in message
-    assert "bearer_token" in message
+    assert message == "portal 'acme.example.com' bearer_token is invalid"
     for exposed in (message, rendered_traceback, caplog.text, json.dumps(tool_result)):
         assert SENTINEL not in exposed
 
@@ -137,8 +136,7 @@ def test_activate_rejects_lmv1_access_id_newline_without_leaking(
         )
     )
     message = str(exc_info.value)
-    assert "acme.example.com" in message
-    assert "access_id" in message
+    assert message == "portal 'acme.example.com' access_id is invalid"
     for exposed in (message, rendered_traceback, caplog.text):
         assert SENTINEL not in exposed
 
