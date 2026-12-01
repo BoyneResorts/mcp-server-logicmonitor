@@ -1,10 +1,15 @@
 # Description: Tests for the LMConfig configuration module.
 # Description: Validates environment loading, credential validation, and URL normalization.
 
+import logging
+import traceback
+
 import pytest
 from pydantic import ValidationError
 
 from lm_mcp.config import LMConfig
+
+SENTINEL = "logicmonitor-credential-sentinel"
 
 
 class TestLMConfigBearer:
@@ -46,6 +51,61 @@ class TestLMConfigBearer:
 
         with pytest.raises(ValueError, match="Authentication required"):
             LMConfig()
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            f"{SENTINEL}\n",
+            f"{SENTINEL} ",
+            f"\t{SENTINEL}",
+        ],
+    )
+    def test_bearer_token_surrounding_whitespace_is_trimmed(self, monkeypatch, raw):
+        monkeypatch.setenv("LM_PORTAL", "test.logicmonitor.com")
+        monkeypatch.setenv("LM_BEARER_TOKEN", raw)
+
+        assert LMConfig().bearer_token == SENTINEL
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            f"{SENTINEL}\r\nsuffix",
+            f"{SENTINEL} suffix",
+            f"{SENTINEL}\0suffix",
+            f"{SENTINEL}\N{SNOWMAN}suffix",
+        ],
+    )
+    def test_bearer_token_rejects_unsafe_characters_without_leaking(self, monkeypatch, caplog, raw):
+        monkeypatch.setenv("LM_PORTAL", "test.logicmonitor.com")
+        with caplog.at_level(logging.WARNING), pytest.raises(ValidationError) as exc_info:
+            LMConfig(bearer_token=raw)
+
+        rendered_traceback = "".join(
+            traceback.format_exception(
+                type(exc_info.value), exc_info.value, exc_info.value.__traceback__
+            )
+        )
+        for exposed in (str(exc_info.value), rendered_traceback, caplog.text):
+            assert SENTINEL not in exposed
+        assert "LM_BEARER_TOKEN" in str(exc_info.value)
+
+    def test_lmv1_access_id_newline_is_refused_without_leaking(self, monkeypatch, caplog):
+        monkeypatch.setenv("LM_PORTAL", "test.logicmonitor.com")
+        monkeypatch.delenv("LM_BEARER_TOKEN", raising=False)
+        monkeypatch.setenv("LM_ACCESS_ID", f"{SENTINEL}\naccess-id-tail")
+        monkeypatch.setenv("LM_ACCESS_KEY", "valid-access-key")
+
+        with caplog.at_level(logging.WARNING), pytest.raises(ValidationError) as exc_info:
+            LMConfig()
+
+        rendered_traceback = "".join(
+            traceback.format_exception(
+                type(exc_info.value), exc_info.value, exc_info.value.__traceback__
+            )
+        )
+        for exposed in (str(exc_info.value), rendered_traceback, caplog.text):
+            assert SENTINEL not in exposed
+        assert "LM_ACCESS_ID" in str(exc_info.value)
 
 
 class TestLMConfigPortalNormalization:

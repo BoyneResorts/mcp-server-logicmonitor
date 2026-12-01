@@ -4,6 +4,7 @@
 import asyncio
 import json
 import logging
+import traceback
 from pathlib import Path
 
 import httpx
@@ -147,6 +148,38 @@ async def test_a_conversation_id_continues_the_thread(edwin_server, client):
     ]
     assert body["conversation_id"] == "c-1"
     assert body["truncated"] is False
+
+
+async def test_malformed_cached_token_is_not_exposed(client, caplog):
+    edwin, created = client
+    sentinel = "edwin-websocket-token-sentinel"
+    edwin._token = f"{sentinel}\nsecret-tail"
+    edwin._token_expires = float("inf")
+
+    with caplog.at_level(logging.WARNING, logger="lm_mcp.tools"):
+        body = payload(
+            await ask_edwin(
+                edwin,
+                question="and the collector groups?",
+                conversation_id="c-1",
+            )
+        )
+
+    assert created.call_count == 0
+    assert body["error"]["code"] == "UPSTREAM_ERROR"
+    assert sentinel not in json.dumps(body)
+    assert sentinel not in caplog.text
+
+    edwin._token = f"{sentinel}\nsecret-tail"
+    edwin._token_expires = float("inf")
+    try:
+        async with edwin.websocket("/ws/lm"):
+            pass
+    except Exception as exc:
+        rendered_traceback = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    else:
+        raise AssertionError("malformed token unexpectedly opened a websocket")
+    assert sentinel not in rendered_traceback
 
 
 async def test_an_early_close_returns_the_text_so_far(edwin_server, client, caplog):

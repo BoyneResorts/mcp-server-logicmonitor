@@ -1,6 +1,9 @@
 # Description: Tests for LogicMonitor API client.
 # Description: Uses respx to mock HTTP responses for testing.
 
+import logging
+import traceback
+
 import httpx
 import pytest
 import respx
@@ -1220,6 +1223,45 @@ class TestTransportErrorTranslation:
 
         assert "timed out" in exc_info.value.message
         assert args[0] in exc_info.value.message
+
+    @pytest.mark.asyncio
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("call", "args"),
+        [
+            ("get", ("/device/devices",)),
+            ("post_multipart", ("/setting/datasources/importjson", {"name": "x"})),
+            ("ingest_post", ("/log/ingest", [{"msg": "x"}])),
+        ],
+    )
+    async def test_header_validation_error_never_exposes_credentials(
+        self, call, args, waits, caplog
+    ):
+        from lm_mcp.exceptions import LMConnectionError
+        from lm_mcp.tools import handle_error
+
+        sentinel = "logicmonitor-bearer-sentinel"
+        respx.route().mock(
+            side_effect=httpx.LocalProtocolError(
+                f"Illegal header value b'Bearer {sentinel}\\nsecret-tail'"
+            )
+        )
+
+        with caplog.at_level(logging.WARNING, logger="lm_mcp.tools"):
+            async with _retry_client() as client:
+                with pytest.raises(LMConnectionError) as exc_info:
+                    await getattr(client, call)(*args)
+            result = handle_error(exc_info.value)
+
+        rendered_traceback = "".join(
+            traceback.format_exception(
+                type(exc_info.value), exc_info.value, exc_info.value.__traceback__
+            )
+        )
+        assert sentinel not in exc_info.value.message
+        assert sentinel not in result[0].text
+        assert sentinel not in caplog.text
+        assert sentinel not in rendered_traceback
 
 
 class TestOneClientFactory:

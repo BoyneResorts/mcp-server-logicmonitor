@@ -164,7 +164,14 @@ class ServerError(LMError):
 class LMConnectionError(LMError):
     """Raised when connection to LogicMonitor fails."""
 
-    def __init__(self, message: str, suggestion: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        suggestion: str | None = None,
+        *,
+        timed_out: bool = False,
+    ):
+        self.timed_out = timed_out
         super().__init__(
             message=message,
             code="CONNECTION_FAILED",

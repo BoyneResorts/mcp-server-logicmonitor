@@ -1,6 +1,8 @@
 # Description: Tests for multi-portal mode — the portal registry, the portal
 # Description: tools, and the read-only-by-default write gate.
 import json
+import logging
+import traceback
 
 import pytest
 
@@ -8,6 +10,8 @@ from lm_mcp import portals, server
 from lm_mcp.context import bind
 from lm_mcp.tools import format_response, require_write_permission
 from tests.envelope import envelope
+
+SENTINEL = "logicmonitor-vault-credential-sentinel"
 
 
 def _vault(tmp_path, data: dict) -> str:
@@ -57,6 +61,84 @@ def test_activate_sets_active_and_installs_client(tmp_path, monkeypatch, reset_p
     assert portals.active()["active"] == "acme"
     # the selected portal's client is now the default, so data tools can run
     assert server.get_client() is not None
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        f"{SENTINEL}\n",
+        f"{SENTINEL} ",
+        f"\t{SENTINEL}",
+    ],
+)
+def test_activate_trims_vault_token_whitespace(tmp_path, monkeypatch, reset_portals, raw):
+    vault = _vault(tmp_path, {"acme": {"portal": "acme.example.com", "bearer_token": raw}})
+    _multi(monkeypatch, vault)
+
+    portals.activate("acme")
+
+    assert server.get_client().auth.token == SENTINEL
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        f"{SENTINEL}\r\nsuffix",
+        f"{SENTINEL} suffix",
+        f"{SENTINEL}\0suffix",
+        f"{SENTINEL}\N{SNOWMAN}suffix",
+    ],
+)
+async def test_activate_rejects_unsafe_vault_token_without_leaking(
+    tmp_path, monkeypatch, reset_portals, caplog, raw
+):
+    from lm_mcp.tools import portals as portal_tools
+
+    vault = _vault(tmp_path, {"acme": {"portal": "acme.example.com", "bearer_token": raw}})
+    _multi(monkeypatch, vault)
+
+    with caplog.at_level(logging.WARNING), pytest.raises(ValueError) as exc_info:
+        portals.activate("acme")
+
+    rendered_traceback = "".join(
+        traceback.format_exception(
+            type(exc_info.value), exc_info.value, exc_info.value.__traceback__
+        )
+    )
+    tool_result = envelope(await portal_tools.use_portal("acme"))
+    message = str(exc_info.value)
+    assert message == "portal 'acme.example.com' bearer_token is invalid"
+    for exposed in (message, rendered_traceback, caplog.text, json.dumps(tool_result)):
+        assert SENTINEL not in exposed
+
+
+def test_activate_rejects_lmv1_access_id_newline_without_leaking(
+    tmp_path, monkeypatch, reset_portals, caplog
+):
+    vault = _vault(
+        tmp_path,
+        {
+            "acme": {
+                "portal": "acme.example.com",
+                "access_id": f"{SENTINEL}\naccess-id-tail",
+                "access_key": "valid-access-key",
+            }
+        },
+    )
+    _multi(monkeypatch, vault)
+
+    with caplog.at_level(logging.WARNING), pytest.raises(ValueError) as exc_info:
+        portals.activate("acme")
+
+    rendered_traceback = "".join(
+        traceback.format_exception(
+            type(exc_info.value), exc_info.value, exc_info.value.__traceback__
+        )
+    )
+    message = str(exc_info.value)
+    assert message == "portal 'acme.example.com' access_id is invalid"
+    for exposed in (message, rendered_traceback, caplog.text):
+        assert SENTINEL not in exposed
 
 
 def test_activated_client_uses_configured_retry_settings(tmp_path, monkeypatch, reset_portals):

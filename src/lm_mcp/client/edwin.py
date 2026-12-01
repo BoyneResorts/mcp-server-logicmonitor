@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import re
 from collections.abc import AsyncIterator
 from time import monotonic
 from typing import Any
@@ -20,6 +21,7 @@ from lm_mcp.client.api import _check_path
 from lm_mcp.exceptions import (
     AuthenticationError,
     ConfigurationError,
+    LMConnectionError,
     LMError,
     NotFoundError,
     RateLimitError,
@@ -45,6 +47,11 @@ SCOPE_TABLE: tuple[tuple[str, str], ...] = (
 CREDENTIAL_HINT = (
     "Check EDWIN_CLIENT_ID and EDWIN_CLIENT_TOKEN; an Edwin API credential can expire."
 )
+
+# A JWT is carried in Sec-WebSocket-Protocol, whose values must be RFC 7230
+# tokens. Reject malformed upstream values before either HTTPX or websockets
+# incorporates them into an exception.
+_ACCESS_TOKEN_PATTERN = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
 
 
 # The websockets library logs every handshake header at DEBUG, and the JWT travels in
@@ -167,7 +174,7 @@ class EdwinClient:
             AuthenticationError: If Edwin refuses the credential.
         """
         if self._token is not None and monotonic() < self._token_expires - REFRESH_MARGIN_SECONDS:
-            return self._token
+            return self._validated_access_token(self._token)
         response = await self._send(
             "POST",
             "/auth/token",
@@ -186,9 +193,21 @@ class EdwinClient:
         if response.status_code >= 400:
             self._raise_for_status("POST", "/auth/token", response)
         body = response.json()
-        self._token = str(body["access_token"])
+        token = self._validated_access_token(str(body["access_token"]))
+        self._token = token
         self._token_expires = monotonic() + int(body["expires_in"])
-        return self._token
+        return token
+
+    def _validated_access_token(self, token: str) -> str:
+        """Return a token safe for HTTP headers and WebSocket subprotocols."""
+        if _ACCESS_TOKEN_PATTERN.fullmatch(token) is None:
+            self._token = None
+            self._token_expires = 0.0
+            raise LMConnectionError(
+                "Edwin AI returned an invalid access token; refusing to use it",
+                suggestion=CREDENTIAL_HINT,
+            )
+        return token
 
     def _raise_for_status(self, method: str, path: str, response: httpx.Response) -> None:
         """Raise the client exception for an Edwin error response.
@@ -298,12 +317,30 @@ class EdwinClient:
         """
         _check_path(path)
         token = await self._access_token()
-        async with connect(
+        connection = connect(
             websocket_url(self.host, path),
             subprotocols=[Subprotocol(token)],
             logger=_ws_logger,
-        ) as ws:
+        )
+        stack = contextlib.AsyncExitStack()
+        try:
+            ws = await stack.enter_async_context(connection)
+        except Exception as exc:
+            raise LMConnectionError(
+                f"Edwin AI websocket connection to {path} failed ({type(exc).__name__})",
+                suggestion="Check Edwin AI connectivity and the configured host.",
+            ) from None
+        try:
             yield ws
+        finally:
+            try:
+                await stack.aclose()
+            except Exception as exc:
+                raise LMConnectionError(
+                    f"Edwin AI websocket connection to {path} failed while closing "
+                    f"({type(exc).__name__})",
+                    suggestion="Check Edwin AI connectivity and the configured host.",
+                ) from None
 
     async def get(self, path: str, params: dict | None = None) -> Any:
         """Make a GET request."""

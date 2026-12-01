@@ -39,6 +39,24 @@ _WILDCARD_HOSTS = frozenset({"0.0.0.0", "::", ""})
 _cached_config: "LMConfig | None" = None
 
 
+def normalize_credential(name: str, value: str | None) -> str | None:
+    """Trim an outbound credential and reject characters unsafe in HTTP headers.
+
+    The rejected value is deliberately omitted from the error because validation
+    errors can reach startup tracebacks, logs, and the health response.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{name} must be a string")
+    normalized = value.strip()
+    if not normalized:
+        return None
+    if any(character.isspace() or not 0x21 <= ord(character) <= 0x7E for character in normalized):
+        raise ValueError(f"{name} must contain only printable ASCII characters and no whitespace")
+    return normalized
+
+
 def get_config() -> "LMConfig":
     """Get the cached LMConfig singleton.
 
@@ -180,6 +198,24 @@ class LMConfig(BaseSettings):
         if v is None:
             return v
         return os.path.expanduser(str(v))
+
+    @field_validator("bearer_token", mode="after")
+    @classmethod
+    def normalize_bearer_token(cls, v: str | None) -> str | None:
+        """Normalize LM_BEARER_TOKEN without exposing it in validation errors."""
+        return normalize_credential("LM_BEARER_TOKEN", v)
+
+    @field_validator("access_id", mode="after")
+    @classmethod
+    def normalize_access_id(cls, v: str | None) -> str | None:
+        """Normalize LM_ACCESS_ID without exposing it in validation errors."""
+        return normalize_credential("LM_ACCESS_ID", v)
+
+    @field_validator("access_key", mode="after")
+    @classmethod
+    def normalize_access_key(cls, v: str | None) -> str | None:
+        """Normalize LM_ACCESS_KEY without exposing it in validation errors."""
+        return normalize_credential("LM_ACCESS_KEY", v)
 
     @field_validator("timeout", mode="after")
     @classmethod

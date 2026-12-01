@@ -89,9 +89,9 @@ async def run_health_checks(include_connectivity: bool = False) -> HealthRespons
             checks["connectivity"] = HealthCheck(
                 name="connectivity", status="pass", message="LogicMonitor API reachable"
             )
-        except Exception as e:
+        except Exception:
             checks["connectivity"] = HealthCheck(
-                name="connectivity", status="warn", message=f"API check failed: {e}"
+                name="connectivity", status="warn", message="API connectivity check failed"
             )
 
     # Determine overall status
