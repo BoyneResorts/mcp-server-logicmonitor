@@ -283,9 +283,7 @@ class TestHealthConnectivityGate:
         assert admins_route.call_count == 1
         assert resp.json()["checks"]["connectivity"]["status"] == "pass"
 
-    async def test_health_hides_transport_error_details(
-        self, connectivity_env, monkeypatch
-    ):
+    async def test_health_hides_transport_error_details(self, connectivity_env, monkeypatch):
         import httpx
 
         from lm_mcp.server import get_client

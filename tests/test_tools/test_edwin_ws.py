@@ -176,9 +176,7 @@ async def test_malformed_cached_token_is_not_exposed(client, caplog):
         async with edwin.websocket("/ws/lm"):
             pass
     except Exception as exc:
-        rendered_traceback = "".join(
-            traceback.format_exception(type(exc), exc, exc.__traceback__)
-        )
+        rendered_traceback = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
     else:
         raise AssertionError("malformed token unexpectedly opened a websocket")
     assert sentinel not in rendered_traceback

@@ -146,21 +146,32 @@ def names() -> list[dict]:
 
 def _build_client(rec: dict):
     from lm_mcp.client import build_client
-    from lm_mcp.config import normalize_portal_host
+    from lm_mcp.config import normalize_credential, normalize_portal_host
     from lm_mcp.exceptions import ConfigurationError
 
     portal = rec.get("portal")
     if not portal:
         raise ValueError("portal record is missing the 'portal' hostname")
+    portal = normalize_portal_host(str(portal))
+
+    credentials: dict[str, str | None] = {}
+    for field in ("bearer_token", "access_id", "access_key"):
+        try:
+            credentials[field] = normalize_credential(f"portal '{portal}' {field}", rec.get(field))
+        except ValueError:
+            raise ValueError(f"portal '{portal}' {field} is invalid") from None
+
     try:
         return build_client(
-            normalize_portal_host(str(portal)),
-            bearer_token=rec.get("bearer_token"),
-            access_id=rec.get("access_id"),
-            access_key=rec.get("access_key"),
+            portal,
+            bearer_token=credentials["bearer_token"],
+            access_id=credentials["access_id"],
+            access_key=credentials["access_key"],
         )
-    except ConfigurationError as e:
-        raise ValueError("portal record needs bearer_token or access_id + access_key") from e
+    except ConfigurationError:
+        raise ValueError(
+            f"portal '{portal}' needs bearer_token or access_id + access_key"
+        ) from None
 
 
 def _portal(name: str) -> tuple[Any, dict]:
