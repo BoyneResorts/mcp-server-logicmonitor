@@ -94,6 +94,9 @@ git clone https://github.com/ryanmat/mcp-server-logicmonitor.git
 cd mcp-server-logicmonitor
 uv sync
 uv run lm-mcp-server
+
+# from a fork or a pinned fork revision
+uvx --from "git+https://github.com/<fork-owner>/<fork-repo>.git@main" lm-mcp-server
 ```
 
 Restart your MCP client after an upgrade.

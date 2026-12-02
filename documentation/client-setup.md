@@ -8,12 +8,13 @@ Connect Claude Code, Claude Desktop, Cursor, VS Code, OpenAI Codex CLI or Gemini
 4. [Connect VS Code](#connect-vs-code)
 5. [Connect OpenAI Codex CLI](#connect-openai-codex-cli)
 6. [Connect Gemini CLI](#connect-gemini-cli)
-7. [Optional: Connect over Streamable HTTP](#optional-connect-over-streamable-http)
-8. [Optional: Narrow the tool list](#optional-narrow-the-tool-list)
-9. [Optional: Turn on the write tools](#optional-turn-on-the-write-tools)
-10. [Verify the connection](#verify-the-connection)
+7. [Optional: Use a fork or local checkout](#optional-use-a-fork-or-local-checkout)
+8. [Optional: Connect over Streamable HTTP](#optional-connect-over-streamable-http)
+9. [Optional: Narrow the tool list](#optional-narrow-the-tool-list)
+10. [Optional: Turn on the write tools](#optional-turn-on-the-write-tools)
+11. [Verify the connection](#verify-the-connection)
 
-Every client starts the same command, `uvx --from lm-mcp lm-mcp-server`; the config file and its format are what differ. Back to the [README](../README.md).
+Every client starts the published package with `uvx --from lm-mcp lm-mcp-server` unless it is configured to run a fork or local checkout. The config file and its format are what differ. Back to the [README](../README.md).
 
 ## Before you begin
 
@@ -157,6 +158,88 @@ To connect Gemini CLI:
    ```
 
 3. Start Gemini CLI and run `/mcp`. The list shows `logicmonitor` and its tools.
+
+## Optional: Use a fork or local checkout
+
+The examples above run the released `lm-mcp` package, so they do not run code from a fork or from your local working tree. Use one of the fork options below when you are developing a fork.
+
+`<fork-url>` means a Git URL such as `git+https://github.com/<owner>/<repo>.git`. Append `@<branch>`, `@<tag>`, or `@<commit>` to select a revision.
+
+### Claude Code
+
+To run from a local checkout:
+
+```bash
+cd /absolute/path/to/mcp-server-logicmonitor
+uv sync
+
+claude mcp add logicmonitor \
+  -e LM_PORTAL=yourcompany.logicmonitor.com \
+  -e LM_BEARER_TOKEN=<LM_BEARER_TOKEN> \
+  -- uv --directory /absolute/path/to/mcp-server-logicmonitor run lm-mcp-server
+```
+
+To run a fork directly from Git instead:
+
+```bash
+claude mcp add logicmonitor \
+  -e LM_PORTAL=yourcompany.logicmonitor.com \
+  -e LM_BEARER_TOKEN=<LM_BEARER_TOKEN> \
+  -- uvx --from "git+https://github.com/<owner>/<repo>.git@main" lm-mcp-server
+```
+
+Run `claude mcp remove logicmonitor` first if replacing an existing server entry.
+
+### Claude Desktop
+
+To run from a local checkout, add this entry to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "logicmonitor": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "/absolute/path/to/mcp-server-logicmonitor",
+        "run",
+        "lm-mcp-server"
+      ],
+      "env": {
+        "LM_PORTAL": "yourcompany.logicmonitor.com",
+        "LM_BEARER_TOKEN": "your-bearer-token",
+        "LM_ENABLE_WRITE_OPERATIONS": "false"
+      }
+    }
+  }
+}
+```
+
+On macOS, if Claude Desktop cannot find `uv`, use the absolute result of `which uv` as `command`. On Windows, use the absolute path to `uv.exe`.
+
+To run the fork directly from Git, use this entry:
+
+```json
+{
+  "mcpServers": {
+    "logicmonitor": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/<owner>/<repo>.git@main",
+        "lm-mcp-server"
+      ],
+      "env": {
+        "LM_PORTAL": "yourcompany.logicmonitor.com",
+        "LM_BEARER_TOKEN": "your-bearer-token",
+        "LM_ENABLE_WRITE_OPERATIONS": "false"
+      }
+    }
+  }
+}
+```
+
+As with the published package, restart Claude Desktop after changing the configuration.
 
 ## Optional: Connect over Streamable HTTP
 
