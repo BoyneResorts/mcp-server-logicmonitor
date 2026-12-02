@@ -98,8 +98,24 @@ class TestSetupConfigBlocks:
             if url:
                 assert url.endswith("/mcp")
             else:
-                assert entry["command"] == "uvx"
-                assert entry["args"] == ["--from", "lm-mcp", "lm-mcp-server"]
+                command = entry["command"]
+                args = entry["args"]
+                if command == "uvx" and args == ["--from", "lm-mcp", "lm-mcp-server"]:
+                    continue
+                if command == "uvx" and len(args) == 3:
+                    assert args[0] == "--from"
+                    assert args[1].startswith("git+") and args[1].endswith(".git@main")
+                    assert args[2] == "lm-mcp-server"
+                    continue
+                if (command == "uv" or command.endswith("/uv")) and len(args) == 4:
+                    assert args == [
+                        "--directory",
+                        "/absolute/path/to/mcp-server-logicmonitor",
+                        "run",
+                        "lm-mcp-server",
+                    ]
+                    continue
+                pytest.fail(f"unexpected MCP server command: {command} {args}")
 
     def test_no_dropped_client_is_described(self) -> None:
         text = SETUP.read_text()
