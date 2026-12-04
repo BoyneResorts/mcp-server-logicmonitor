@@ -190,6 +190,14 @@ claude mcp add logicmonitor \
 
 Run `claude mcp remove logicmonitor` first if replacing an existing server entry.
 
+To keep the token out of the Claude Code configuration, leave `-e LM_BEARER_TOKEN` off the command and set `LM_BEARER_TOKEN` in the environment Claude Code starts from. The server runs as a subprocess of Claude Code and inherits that environment. On Windows, this PowerShell command saves the token as a user environment variable without showing it on screen:
+
+```powershell
+[Environment]::SetEnvironmentVariable('LM_BEARER_TOKEN', [Net.NetworkCredential]::new('', (Read-Host -AsSecureString 'LogicMonitor bearer token')).Password, 'User')
+```
+
+Claude Code reads its environment only when it starts, so quit and reopen it, or the desktop app it runs in, after setting the variable. On macOS or Linux, export the variable in your shell profile and start Claude Code from a new shell.
+
 ### Claude Desktop
 
 To run from a local checkout, add this entry to `claude_desktop_config.json`:
@@ -240,6 +248,12 @@ To run the fork directly from Git, use this entry:
 ```
 
 As with the published package, restart Claude Desktop after changing the configuration.
+
+### Pick up fork changes
+
+A `git+...@main` source follows the branch. Each time the client starts the server, uvx fetches the repository and resolves `main` to its latest commit, building that commit the first time it sees it. Restart the client to run new commits on `main`. To stay on one revision, replace `@main` with `@<tag>` or `@<commit>`.
+
+A local checkout runs whatever is checked out in it. Run `git pull` there, then restart the client; `uv run` syncs the dependencies when it starts the server.
 
 ## Optional: Connect over Streamable HTTP
 
